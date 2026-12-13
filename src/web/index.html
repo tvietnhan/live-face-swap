@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Face Swap Web — RTX 3050 GPU</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --green: #16a34a;
+      --red: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+    .sidebar {
+      width: 340px;
+      min-width: 310px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .title { font-size: 20px; font-weight: 700; margin: 0; }
+    .badge { font-size: 12px; color: #60a5fa; margin-top: 2px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .card-title { font-size: 13px; font-weight: 700; color: #e2e8f0; }
+    .thumb-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: #0f172a;
+      border-radius: 8px;
+      height: 118px;
+      overflow: hidden;
+    }
+    .thumb-wrap img { width: 112px; height: 112px; object-fit: cover; border-radius: 6px; }
+    .thumb-placeholder { font-size: 12px; color: var(--muted); }
+    button, select, input[type="text"] {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      color: var(--text);
+      background: #0f172a;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: var(--primary);
+      border: none;
+      transition: opacity 0.15s;
+    }
+    button:hover:not(:disabled) { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-green { background: var(--green); }
+    .btn-red { background: var(--red); }
+    .btn-ghost { background: #334155; }
+    .seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px;
+      border-radius: 8px;
+    }
+    .seg button { background: transparent; color: var(--muted); padding: 6px; }
+    .seg button.active { background: var(--primary); color: #fff; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    label { font-size: 13px; }
+    input[type="range"] { width: 100%; accent-color: var(--primary); }
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 14px;
+      gap: 10px;
+      min-width: 0;
+    }
+    .preview-box {
+      flex: 1;
+      background: #050814;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
+    .preview-box img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+    .empty-msg { color: var(--muted); font-size: 15px; text-align: center; padding: 20px; }
+    .statusbar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+    .stats { color: #38bdf8; font-weight: 600; }
+    .progress-wrap {
+      width: 100%;
+      height: 8px;
+      background: #0f172a;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--primary);
+      transition: width 0.2s;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 820px) {
+      body { flex-direction: column; height: auto; overflow: auto; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+      .preview-box { min-height: 360px; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div>
+      <h1 class="title">Live Face Swap Web</h1>
+      <div class="badge" id="deviceBadge">Đang kiểm tra GPU...</div>
+    </div>
+
+    <!-- 1. Source Face -->
+    <div class="card">
+      <div class="card-title">1. Khuôn mặt nguồn</div>
+      <div class="thumb-wrap" id="thumbWrap">
+        <span class="thumb-placeholder">Chưa chọn ảnh</span>
+      </div>
+      <input type="file" id="sourceInput" accept="image/*" class="hidden" />
+      <button id="btnSelectSource">Chọn ảnh khuôn mặt...</button>
+    </div>
+
+    <!-- 2. Video Source -->
+    <div class="card">
+      <div class="card-title">2. Nguồn Video (Webcam / RTSP)</div>
+      <div class="seg">
+        <button id="tabWebcam" class="active">Webcam</button>
+        <button id="tabRtsp">RTSP</button>
+      </div>
+
+      <div id="webcamPanel">
+        <div class="row" style="margin-bottom:6px;">
+          <label>Chọn Camera:</label>
+          <button id="btnRefreshCam" class="btn-ghost" style="padding:4px 8px;font-size:11px;">Làm mới</button>
+        </div>
+        <select id="camSelect" style="width:100%;"></select>
+      </div>
+
+      <div id="rtspPanel" class="hidden">
+        <label style="display:block;margin-bottom:4px;">RTSP Stream URL:</label>
+        <input type="text" id="rtspUrl" placeholder="rtsp://user:pass@192.168.1.100:554/stream1" style="width:100%;" />
+      </div>
+
+      <label class="row" style="margin-top:4px;">
+        <span>Lật gương (Mirror)</span>
+        <input type="checkbox" id="mirrorChk" checked />
+      </label>
+
+      <button id="btnToggleLive" class="btn-green">Bắt đầu Live</button>
+    </div>
+
+    <!-- 3. Performance & Quality -->
+    <div class="card">
+      <div class="card-title">3. Tối ưu RTX 3050 (4GB)</div>
+      <select id="presetSelect">
+        <option value="320" selected>Siêu mượt (320px)</option>
+        <option value="480">Cân bằng (480px)</option>
+        <option value="640">Chi tiết (640px)</option>
+      </select>
+
+      <label class="row">
+        <span>Đổi tất cả khuôn mặt</span>
+        <input type="checkbox" id="swapAllChk" />
+      </label>
+
+      <div>
+        <div class="row"><label>Làm nét mặt (Sharpen)</label><span id="sharpenVal">25%</span></div>
+        <input type="range" id="sharpenRange" min="0" max="0.8" step="0.05" value="0.25" />
+      </div>
+
+      <div>
+        <div class="row"><label>Khớp màu da</label><span id="colorVal">55%</span></div>
+        <input type="range" id="colorRange" min="0" max="1" step="0.05" value="0.55" />
+      </div>
+
+      <div>
+        <div class="row"><label>Độ hòa trộn</label><span id="opacityVal">100%</span></div>
+        <input type="range" id="opacityRange" min="0.2" max="1" step="0.05" value="1" />
+      </div>
+    </div>
+
+    <!-- 4. Image / Video File -->
+    <div class="card">
+      <div class="card-title">4. Đổi mặt Ảnh / Video</div>
+      <input type="file" id="targetImgInput" accept="image/*" class="hidden" />
+      <button id="btnSwapImage">Đổi mặt cho Ảnh...</button>
+      <a id="downloadImgLink" class="hidden" download="face_swapped.png" style="text-align:center;color:#60a5fa;font-size:13px;">Tải ảnh kết quả</a>
+
+      <input type="file" id="targetVidInput" accept="video/*" class="hidden" />
+      <button id="btnSwapVideo">Đổi mặt cho Video...</button>
+      <div class="progress-wrap"><div class="progress-bar" id="vidProgress"></div></div>
+      <button id="btnCancelVideo" class="btn-red hidden">Hủy xử lý Video</button>
+      <a id="downloadVidLink" class="hidden" download="face_swapped.mp4" style="text-align:center;color:#60a5fa;font-size:13px;">Tải video kết quả (.mp4)</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="preview-box">
+      <img id="previewImg" class="hidden" alt="Live Preview" />
+      <div id="emptyMsg" class="empty-msg">
+        Chọn ảnh khuôn mặt nguồn rồi nhấn <b>Bắt đầu Live</b><br/>hoặc tải lên Ảnh / Video để đổi mặt bằng GPU.
+      </div>
+    </div>
+    <div class="statusbar">
+      <span id="statusText">Đang khởi tạo...</span>
+      <span class="stats" id="statsText">FPS: 0.0 | Latency: 0 ms | Mặt: 0</span>
+    </div>
+  </main>
+
+  <video id="hiddenVideo" class="hidden" autoplay playsinline muted></video>
+  <canvas id="captureCanvas" class="hidden"></canvas>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    let mode = "webcam";
+    let isLive = false;
+    let ws = null;
+    let mediaStream = null;
+    let awaitingFrame = false;
+    let lastPreviewUrl = null;
+    let currentJobId = null;
+
+    function getConfig() {
+      return {
+        det_size: parseInt(el("presetSelect").value, 10),
+        swap_all: el("swapAllChk").checked,
+        sharpen: parseFloat(el("sharpenRange").value),
+        color_match: parseFloat(el("colorRange").value),
+        opacity: parseFloat(el("opacityRange").value),
+        mirror: el("mirrorChk").checked,
+      };
+    }
+
+    function sendConfigIfLive() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "config", ...getConfig() }));
+      }
+    }
+
+    // Poll backend GPU readiness
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        el("deviceBadge").textContent = "Thiết bị: " + data.device;
+        if (data.source_thumb) {
+          el("thumbWrap").innerHTML = `<img src="${data.source_thumb}" alt="Source Face" />`;
+        }
+        if (data.ready) {
+          el("statusText").textContent = data.has_source
+            ? "Sẵn sàng (đã có khuôn mặt nguồn)."
+            : "Đã nạp model GPU. Hãy chọn ảnh khuôn mặt nguồn.";
+        } else {
+          setTimeout(refreshStatus, 1000);
+        }
+      } catch {
+        setTimeout(refreshStatus, 1500);
+      }
+    }
+
+    // Enumerate browser cameras
+    async function loadCameras() {
+      const sel = el("camSelect");
+      sel.innerHTML = "";
+      try {
+        // Request brief permission if labels are empty
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        let cams = devices.filter((d) => d.kind === "videoinput");
+        if (cams.length > 0 && !cams[0].label) {
+          const temp = await navigator.mediaDevices.getUserMedia({ video: true });
+          temp.getTracks().forEach((t) => t.stop());
+          const updated = await navigator.mediaDevices.enumerateDevices();
+          cams = updated.filter((d) => d.kind === "videoinput");
+        }
+        if (cams.length === 0) {
+          sel.innerHTML = `<option value="">Không tìm thấy camera</option>`;
+          return;
+        }
+        cams.forEach((c, idx) => {
+          const opt = document.createElement("option");
+          opt.value = c.deviceId;
+          opt.textContent = c.label || `Camera ${idx + 1}`;
+          sel.appendChild(opt);
+        });
+      } catch (err) {
+        sel.innerHTML = `<option value="">Cần cấp quyền Camera trên trình duyệt</option>`;
+      }
+    }
+
+    // Source image upload
+    el("btnSelectSource").onclick = () => el("sourceInput").click();
+    el("sourceInput").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      el("statusText").textContent = "Đang phân tích khuôn mặt nguồn...";
+      const res = await fetch("/api/source", { method: "POST", body: fd });
+      const data = await res.json();
+      el("statusText").textContent = data.message || "Lỗi";
+      if (data.ok && data.source_thumb) {
+        el("thumbWrap").innerHTML = `<img src="${data.source_thumb}" alt="Source Face" />`;
+      } else {
+        alert(data.message || "Không tìm thấy khuôn mặt!");
+      }
+    };
+
+    // Mode switch
+    el("tabWebcam").onclick = () => {
+      mode = "webcam";
+      el("tabWebcam").classList.add("active");
+      el("tabRtsp").classList.remove("active");
+      el("webcamPanel").classList.remove("hidden");
+      el("rtspPanel").classList.add("hidden");
+      el("mirrorChk").checked = true;
+      sendConfigIfLive();
+    };
+    el("tabRtsp").onclick = () => {
+      mode = "rtsp";
+      el("tabRtsp").classList.add("active");
+      el("tabWebcam").classList.remove("active");
+      el("rtspPanel").classList.remove("hidden");
+      el("webcamPanel").classList.add("hidden");
+      el("mirrorChk").checked = false;
+      sendConfigIfLive();
+    };
+    el("btnRefreshCam").onclick = loadCameras;
+
+    // Sliders & toggles live update
+    ["presetSelect", "swapAllChk", "mirrorChk"].forEach((id) => {
+      el(id).onchange = sendConfigIfLive;
+    });
+    el("sharpenRange").oninput = (e) => {
+      el("sharpenVal").textContent = Math.round(e.target.value * 100) + "%";
+      sendConfigIfLive();
+    };
+    el("colorRange").oninput = (e) => {
+      el("colorVal").textContent = Math.round(e.target.value * 100) + "%";
+      sendConfigIfLive();
+    };
+    el("opacityRange").oninput = (e) => {
+      el("opacityVal").textContent = Math.round(e.target.value * 100) + "%";
+      sendConfigIfLive();
+    };
+
+    function showBlobFrame(blob) {
+      const url = URL.createObjectURL(blob);
+      const img = el("previewImg");
+      img.src = url;
+      img.classList.remove("hidden");
+      el("emptyMsg").classList.add("hidden");
+      if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
+      lastPreviewUrl = url;
+    }
+
+    function stopLive() {
+      isLive = false;
+      awaitingFrame = false;
+      if (ws) {
+        try { ws.close(); } catch {}
+        ws = null;
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      el("btnToggleLive").textContent = "Bắt đầu Live";
+      el("btnToggleLive").classList.remove("btn-red");
+      el("btnToggleLive").classList.add("btn-green");
+      el("statusText").textContent = "Đã dừng Live.";
+    }
+
+    async function startWebcamLive() {
+      const deviceId = el("camSelect").value;
+      const constraints = {
+        video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } } : true,
+        audio: false,
+      };
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+      } catch (err) {
+        alert("Không thể mở camera trên trình duyệt: " + err.message);
+        return;
+      }
+
+      const video = el("hiddenVideo");
+      video.srcObject = mediaStream;
+      await video.play();
+
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws/webcam`);
+      ws.binaryType = "blob";
+
+      ws.onopen = () => {
+        isLive = true;
+        awaitingFrame = false;
+        el("btnToggleLive").textContent = "Dừng Live";
+        el("btnToggleLive").classList.remove("btn-green");
+        el("btnToggleLive").classList.add("btn-red");
+        el("statusText").textContent = "Đang chạy Live Webcam qua GPU...";
+        sendConfigIfLive();
+        pumpWebcamFrame();
+      };
+
+      ws.onmessage = (evt) => {
+        if (typeof evt.data === "string") {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "stats") {
+            el("statsText").textContent = `FPS: ${msg.fps} | Latency: ${msg.latency} ms | Mặt: ${msg.faces}`;
+          }
+        } else {
+          showBlobFrame(evt.data);
+          awaitingFrame = false;
+          if (isLive) requestAnimationFrame(pumpWebcamFrame);
+        }
+      };
+
+      ws.onclose = () => { if (isLive) stopLive(); };
+      ws.onerror = () => { if (isLive) stopLive(); };
+    }
+
+    function pumpWebcamFrame() {
+      if (!isLive || awaitingFrame || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const video = el("hiddenVideo");
+      if (video.videoWidth === 0) {
+        requestAnimationFrame(pumpWebcamFrame);
+        return;
+      }
+      const canvas = el("captureCanvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      awaitingFrame = true;
+      canvas.toBlob(
+        (blob) => {
+          if (blob && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(blob);
+          } else {
+            awaitingFrame = false;
+          }
+        },
+        "image/jpeg",
+        0.85
+      );
+    }
+
+    function startRtspLive() {
+      const url = el("rtspUrl").value.trim();
+      if (!url) {
+        alert("Vui lòng nhập RTSP URL (ví dụ: rtsp://...)");
+        return;
+      }
+      el("statusText").textContent = "Đang kết nối RTSP...";
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws/rtsp`);
+      ws.binaryType = "blob";
+
+      ws.onopen = () => {
+        isLive = true;
+        el("btnToggleLive").textContent = "Dừng Live";
+        el("btnToggleLive").classList.remove("btn-green");
+        el("btnToggleLive").classList.add("btn-red");
+        ws.send(JSON.stringify({ url, config: getConfig() }));
+      };
+
+      ws.onmessage = (evt) => {
+        if (typeof evt.data === "string") {
+          const msg = JSON.parse(evt.data);
+          if (msg.type === "connected") {
+            el("statusText").textContent = msg.message;
+          } else if (msg.type === "error") {
+            alert(msg.message);
+            stopLive();
+          } else if (msg.type === "stats") {
+            el("statsText").textContent = `FPS: ${msg.fps} | Latency: ${msg.latency} ms | Mặt: ${msg.faces}`;
+          }
+        } else {
+          showBlobFrame(evt.data);
+        }
+      };
+
+      ws.onclose = () => { if (isLive) stopLive(); };
+      ws.onerror = () => { if (isLive) stopLive(); };
+    }
+
+    el("btnToggleLive").onclick = () => {
+      if (isLive) {
+        stopLive();
+      } else if (mode === "webcam") {
+        startWebcamLive();
+      } else {
+        startRtspLive();
+      }
+    };
+
+    // Image Swap
+    el("btnSwapImage").onclick = () => el("targetImgInput").click();
+    el("targetImgInput").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (isLive) stopLive();
+      const cfg = getConfig();
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("swap_all", cfg.swap_all);
+      fd.append("sharpen", cfg.sharpen);
+      fd.append("color_match", cfg.color_match);
+      fd.append("opacity", cfg.opacity);
+
+      el("statusText").textContent = "Đang đổi mặt ảnh...";
+      const res = await fetch("/api/swap-image", { method: "POST", body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Lỗi xử lý ảnh" }));
+        alert(err.detail);
+        el("statusText").textContent = err.detail;
+        return;
+      }
+      const blob = await res.blob();
+      showBlobFrame(blob);
+      const dl = el("downloadImgLink");
+      dl.href = URL.createObjectURL(blob);
+      dl.classList.remove("hidden");
+      el("statusText").textContent = "Đã đổi mặt ảnh xong!";
+    };
+
+    // Video Swap
+    el("btnSwapVideo").onclick = () => el("targetVidInput").click();
+    el("targetVidInput").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (isLive) stopLive();
+      const cfg = getConfig();
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("det_size", cfg.det_size);
+      fd.append("swap_all", cfg.swap_all);
+      fd.append("sharpen", cfg.sharpen);
+      fd.append("color_match", cfg.color_match);
+      fd.append("opacity", cfg.opacity);
+
+      el("downloadVidLink").classList.add("hidden");
+      el("vidProgress").style.width = "0%";
+      el("statusText").textContent = "Đang tải video lên server...";
+
+      const res = await fetch("/api/swap-video", { method: "POST", body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Lỗi tải video" }));
+        alert(err.detail);
+        return;
+      }
+      const { job_id } = await res.json();
+      currentJobId = job_id;
+      el("btnCancelVideo").classList.remove("hidden");
+
+      const timer = setInterval(async () => {
+        const st = await (await fetch(`/api/video-status/${job_id}`)).json();
+        el("statusText").textContent = st.message;
+        if (st.total > 0) {
+          el("vidProgress").style.width = Math.round((st.current / st.total) * 100) + "%";
+        }
+        if (st.status === "done" || st.status === "error") {
+          clearInterval(timer);
+          el("btnCancelVideo").classList.add("hidden");
+          if (st.status === "done") {
+            el("vidProgress").style.width = "100%";
+            const dl = el("downloadVidLink");
+            dl.href = `/api/video-download/${job_id}`;
+            dl.classList.remove("hidden");
+          } else {
+            alert(st.message);
+          }
+        }
+      }, 600);
+    };
+
+    el("btnCancelVideo").onclick = async () => {
+      if (currentJobId) {
+        await fetch(`/api/video-cancel/${currentJobId}`, { method: "POST" });
+      }
+    };
+
+    refreshStatus();
+    loadCameras();
+  </script>
+</body>
+</html>
